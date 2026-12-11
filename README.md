@@ -1,6 +1,8 @@
 # Tolerance stack-up analyzer
 
-A Python notebook that takes any linear tolerance stack from one CSV file and answers the questions a design engineer asks:
+[![Open the web app](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://tolerance-stackup-analyzer.streamlit.app) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/farazghazali-droid/tolerance-stackup-analyzer/blob/main/tolerance_stackup_analyzer.ipynb)
+
+A Python tool (a web app and a notebook) that takes any linear tolerance stack from one CSV file and answers the questions a design engineer asks:
 
 - **Worst case**: what happens if every part sits at its limit at once?
 - **RSS**: how wide is the realistic spread?
@@ -15,10 +17,30 @@ I'm a mechanical / product engineer (GD&T, DFM for injection molding). I built t
 
 ![Before vs after: a 0.008 in change to one body dimension moves the shoulder squeeze back inside 15–35%](docs/images/whatif_valve_shoulder.png)
 
+## Web app (no code)
+
+**[Open the app](https://tolerance-stackup-analyzer.streamlit.app)**: pick an example or drop in your CSV. You get a pass/fail card per feature, the charts, a what-if table you edit right on the page, and an Excel report to download.
+
+![The web app: one card per feature with Cpk and % out of limits](docs/images/app_results.png)
+
+**For company or confidential data, run the app on your own computer** so the CSV never leaves it:
+
+1. Install Python from python.org (tick **Add Python to PATH**).
+2. On this page: **Code → Download ZIP**, and unzip it.
+3. Windows: double-click **`run_app.bat`**. Mac/Linux: `pip install -r requirements.txt` then `streamlit run app.py`.
+
+The app opens in your browser at `localhost:8501`. It only runs on your machine.
+
+![What-if: change a value in the blue columns and see before vs after](docs/images/app_whatif.png)
+
 ## What's in the repo
 
 | file | what it is |
 |---|---|
+| `app.py` | the web app screen (Streamlit) |
+| `stackup.py` | the math: input check, worst case, RSS, Monte Carlo, Cpk, contribution, what-if |
+| `charts.py` | the app's charts |
+| `run_app.bat`, `requirements.txt` | start the app on Windows; the Python packages it needs |
 | `tolerance_stackup_analyzer.ipynb` | the notebook, saved with its results for the valve example |
 | `examples/valve_example.csv` | made-up valve: diaphragm bead and shoulder squeeze (%), stem-in-bore clearance (in) |
 | `examples/battery_example.csv` | made-up battery module: foam pad squeeze between 4 cells (%), busbar hole on a terminal stud (mm) |
@@ -26,15 +48,11 @@ I'm a mechanical / product engineer (GD&T, DFM for injection molding). I built t
 | `docs/HOW_IT_WORKS.html` | the code, cell by cell in run order, with the value Python holds after each step (download and open in a browser) |
 | `docs/example_assemblies.html` | drawings of the two example assemblies with every dimension number |
 
-## How to run it
+## How to run the notebook
 
 **On your computer:** `pip install pandas numpy matplotlib jupyter`, then open the notebook and **Run all**.
 
-**In Google Colab:** open the notebook in Colab, add a cell at the top with the lines below, and **Run all**.
-```
-!git clone https://github.com/farazghazali-droid/tolerance-stackup-analyzer.git
-%cd tolerance-stackup-analyzer
-```
+**In Google Colab:** click the **Open in Colab** button at the top of this page, then **Runtime → Run all**. It runs the valve example straight away. To run your own CSV there, upload it with the Files panel (folder icon on the left) and put its name in `FILE`.
 
 **To analyze your own stack:** fill a copy of `stack_table_template.csv`, set `FILE` in the first code cell to its path, and Run all. An input check runs first. If the CSV has typing mistakes, it lists each one with its row number and stops before any math.
 
