@@ -1,0 +1,10 @@
+feature,part,drawing,dim_no,description,nominal,plus_tol,minus_tol,dist,sign,ref,lsl,usl,units,result,tol_source,new_nominal,new_plus_tol,new_minus_tol
+cell_pad,Housing,B-200,2,End plate to end plate inside length,118.0,0.3,0.3,normal,-1,no,20,40,mm,percent,on drawing,,,
+cell_pad,Cell,B-210,1,Cell 1 thickness,26.5,0.2,0.2,normal,1,no,20,40,mm,percent,supplier spec,,,
+cell_pad,Cell,B-210,1,Cell 2 thickness,26.5,0.2,0.2,normal,1,no,20,40,mm,percent,supplier spec,,,
+cell_pad,Cell,B-210,1,Cell 3 thickness,26.5,0.2,0.2,normal,1,no,20,40,mm,percent,supplier spec,,,
+cell_pad,Cell,B-210,1,Cell 4 thickness,26.5,0.2,0.2,normal,1,no,20,40,mm,percent,supplier spec,,,
+cell_pad,Pad,B-220,1,Compression pad free thickness,16.0,0.5,0.5,normal,1,yes,20,40,mm,percent,supplier spec,16.3,,
+cell_pad,Housing,B-200,5,End plate flatness (one-sided),0.0,0.2,0.0,uniform,-1,no,20,40,mm,percent,on drawing (flatness),,,
+busbar_fit,Busbar,B-230,3,Busbar hole diameter,8.5,0.1,0.1,normal,1,no,0.2,0.8,mm,gap,on drawing,,,
+busbar_fit,Terminal,B-240,2,Terminal stud diameter,8.0,0.05,0.05,normal,-1,no,0.2,0.8,mm,gap,supplier spec,,,

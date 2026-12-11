@@ -1,0 +1,352 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Tolerance stack-up analyzer: how the code works</title><style>
+body{font-family:system-ui,-apple-system,Segoe UI,sans-serif;margin:0;padding:18px;color:#1a1a1a;background:#fafaf8;line-height:1.5;font-size:14px;max-width:1150px}
+h1{font-size:21px;margin:0 0 2px}h2{font-size:16px;margin:22px 0 8px;border-bottom:2px solid #ddd;padding-bottom:4px}.sub,.small{color:#666}.small{font-size:12.5px}
+.tabs{position:sticky;top:0;background:#fafaf8;padding:8px 0;z-index:5;border-bottom:1px solid #ddd}
+.tabs button{font:inherit;font-size:13px;padding:5px 11px;border:1px solid #ccc;background:#fff;border-radius:6px;cursor:pointer;margin:0 4px 4px 0}
+.tabs button.on{background:#1a1a1a;color:#fff;border-color:#1a1a1a}
+.pane{display:none}.pane.on{display:block}
+pre.code{background:#1e1e1e;color:#e6e6e6;padding:12px;border-radius:6px;overflow-x:auto;font-size:12.5px;line-height:1.5}
+code{background:#f0efe9;padding:1px 4px;border-radius:3px;font-size:12px}
+table{border-collapse:collapse;background:#fff;font-size:12.5px;width:100%;margin:6px 0}th,td{border:1px solid #ddd;padding:5px 8px;text-align:left;vertical-align:top}th{background:#f0efe9}
+table.st td:first-child{width:32%}table.st td code{white-space:pre-wrap;word-break:break-word}
+table.csv td,table.csv th{white-space:nowrap}tr.ref td{background:#e4f2e0}
+.card{background:#fff;border:1px solid #ddd;border-left:4px solid #257de0;border-radius:6px;padding:9px 13px;margin:10px 0}
+.warn{background:#fff6d6;border:1px solid #e8d48a;border-radius:6px;padding:9px 13px;margin:10px 0}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.b{background:#fff;border:2px solid #257de0;border-radius:6px;padding:4px 9px;font-size:12.5px}.b.d{border-color:#6b675a}.b.t{border-color:#1d7a3a}.b.w{border-color:#a15c00}
+details.tbl{background:#fff;border:1px solid #ddd;border-radius:6px;padding:6px 10px;margin:8px 0}details.tbl summary{cursor:pointer;font-weight:600;color:#257de0}
+</style></head><body>
+<h1>Tolerance stack-up analyzer: how the code works</h1>
+<div class="sub">Every cell of the notebook in run order, with the value Python holds after each step. Traced on the made-up battery example. Written Dec 9, 2026.</div>
+<div class="tabs"><button class="on" onclick="show(0)">Start here</button><button class="" onclick="show(1)">1. Setup + check</button><button class="" onclick="show(2)">2. Worst case</button><button class="" onclick="show(3)">3. RSS</button><button class="" onclick="show(4)">4. Settings + comparison</button><button class="" onclick="show(5)">5. Monte Carlo</button><button class="" onclick="show(6)">6. Cpk</button><button class="" onclick="show(7)">7. Contribution</button><button class="" onclick="show(8)">8. What-if</button><button class="" onclick="show(9)">Python used</button></div><div class="pane on">
+<h2>What the tool does, in one picture</h2>
+<div class="flow"><span class="b d">CSV (one row per dimension)</span>→<span class="b d">check</span>→<span class="b">worst case</span><span class="b">RSS</span><span class="b">Monte Carlo</span>→<span class="b t">tables + charts</span>→<span class="b w">what-if (new_ columns)</span></div>
+<div class="card"><b>One rule for every stack:</b> result = add up <b>sign × dimension</b> over the feature's rows. If <code>result</code> is <b>percent</b>, divide by the <b>ref height</b> (the same sum over the rows with <code>ref = yes</code>) × 100. If it's <b>gap</b>, the sum is the answer (in in or mm).</div>
+<h2>The CSV columns</h2>
+<table class="st"><tr><th>column</th><th>what it means</th><th>how to fill it</th></tr>
+<tr><td><code>feature</code></td><td>which result this row belongs to (cell_pad, busbar_fit…)</td><td>same text on every row of one feature</td></tr>
+<tr><td><code>part</code>, <code>dim_no</code></td><td>which part and drawing dim #</td><td>"new" if the dim isn't on a drawing yet</td></tr>
+<tr><td><code>nominal</code>, <code>plus_tol</code>, <code>minus_tol</code></td><td>the dimension; tolerances are stored positive</td><td>16.0, 0.5, 0.5</td></tr>
+<tr><td><code>sign</code></td><td>+1 = this dim adds to the result, −1 = it subtracts</td><td>ask: "if this dim gets bigger, does my answer get bigger?" yes → 1, no → −1</td></tr>
+<tr><td><code>ref</code></td><td>is this row part of the height a % is divided by?</td><td>ask: "is it part of the soft part's own height?" yes / no (gap features: always no)</td></tr>
+<tr><td><code>dist</code></td><td>how the dim varies in Monte Carlo</td><td>normal (bell curve) or uniform (one-sided callouts like flatness)</td></tr>
+<tr><td><code>lsl</code>, <code>usl</code></td><td>the feature's limits</td><td>same on every row of the feature</td></tr>
+<tr><td><code>units</code>, <code>result</code></td><td>in / mm; percent (squeeze) or gap (clearance)</td><td>same on every row of the feature</td></tr>
+<tr><td><code>new_nominal</code>, <code>new_plus_tol</code>, <code>new_minus_tol</code></td><td>the what-if</td><td>a new value to try, blank = no change</td></tr></table>
+<h2>How to run it</h2>
+<ol><li>Fill the CSV in Excel (start from <code>stack_table_template.csv</code>) and save it as CSV.</li><li>In cell 1, set <code>FILE</code> to that file's path (in Colab: upload it with the Files panel, or mount Drive).</li><li>Runtime → Run all. If the check prints problems, fix those rows and repeat.</li></ol>
+<h2>The example used in every tab</h2><details class="tbl" open><summary>battery_example.csv (the table every tab traces)</summary>
+<table class="csv"><tr><th>idx</th><th>feature</th><th>part</th><th>dim_no</th><th>nominal</th><th>plus_tol</th><th>minus_tol</th><th>dist</th><th>sign</th><th>ref</th><th>lsl</th><th>usl</th><th>units</th><th>result</th><th>new_nominal</th></tr>
+<tr><td>0</td><td>cell_pad</td><td>Housing</td><td>2</td><td>118.0</td><td>0.3</td><td>0.3</td><td>normal</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>1–4</td><td>cell_pad</td><td>Cell (×4)</td><td>1</td><td>26.5</td><td>0.2</td><td>0.2</td><td>normal</td><td>1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr class="ref"><td>5</td><td>cell_pad</td><td>Pad</td><td>1</td><td>16.0</td><td>0.5</td><td>0.5</td><td>normal</td><td>1</td><td>yes</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td><b>16.3</b></td></tr>
+<tr><td>6</td><td>cell_pad</td><td>Housing</td><td>5</td><td>0.0</td><td>0.2</td><td>0.0</td><td>uniform</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>7</td><td>busbar_fit</td><td>Busbar</td><td>3</td><td>8.5</td><td>0.1</td><td>0.1</td><td>normal</td><td>1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr>
+<tr><td>8</td><td>busbar_fit</td><td>Terminal</td><td>2</td><td>8.0</td><td>0.05</td><td>0.05</td><td>normal</td><td>-1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr></table></details>
+<p class="small">Battery module: 4 cells and a foam pad between two end plates (cell_pad, % squeeze), and a busbar hole on a terminal stud (busbar_fit, gap in mm). All made up, safe to share.</p>
+</div><div class="pane"><details class="tbl"><summary>battery_example.csv (the table every tab traces)</summary>
+<table class="csv"><tr><th>idx</th><th>feature</th><th>part</th><th>dim_no</th><th>nominal</th><th>plus_tol</th><th>minus_tol</th><th>dist</th><th>sign</th><th>ref</th><th>lsl</th><th>usl</th><th>units</th><th>result</th><th>new_nominal</th></tr>
+<tr><td>0</td><td>cell_pad</td><td>Housing</td><td>2</td><td>118.0</td><td>0.3</td><td>0.3</td><td>normal</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>1–4</td><td>cell_pad</td><td>Cell (×4)</td><td>1</td><td>26.5</td><td>0.2</td><td>0.2</td><td>normal</td><td>1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr class="ref"><td>5</td><td>cell_pad</td><td>Pad</td><td>1</td><td>16.0</td><td>0.5</td><td>0.5</td><td>normal</td><td>1</td><td>yes</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td><b>16.3</b></td></tr>
+<tr><td>6</td><td>cell_pad</td><td>Housing</td><td>5</td><td>0.0</td><td>0.2</td><td>0.0</td><td>uniform</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>7</td><td>busbar_fit</td><td>Busbar</td><td>3</td><td>8.5</td><td>0.1</td><td>0.1</td><td>normal</td><td>1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr>
+<tr><td>8</td><td>busbar_fit</td><td>Terminal</td><td>2</td><td>8.0</td><td>0.05</td><td>0.05</td><td>normal</td><td>-1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr></table></details>
+<h2>Cell: setup</h2><pre class="code">import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+
+# The CSV to analyze. Change this to run another assembly, then Run all.
+# In Google Colab: upload the CSV with the Files panel (or mount Drive) and put its path here.
+FILE = &quot;examples/battery_example.csv&quot;
+df = pd.read_csv(FILE)
+
+features = df[&quot;feature&quot;].unique()</pre>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>import pandas as pd …</code></td><td>loads the tools; <code>pd</code>, <code>np</code>, <code>plt</code> are short nicknames</td><td>—</td></tr><tr><td><code>FILE = ...</code></td><td>the path of the CSV to analyze; the only line you change to switch assemblies (the repo's notebook shows the valve; this guide traces the battery)</td><td>"examples/battery_example.csv"</td></tr><tr><td><code>df = pd.read_csv(FILE)</code></td><td>reads the CSV into a table called <code>df</code></td><td>9 rows × 19 columns</td></tr><tr><td><code>features = df[&quot;feature&quot;].unique()</code></td><td>the list of feature names, each once, in CSV order</td><td>['cell_pad', 'busbar_fit']</td></tr></table>
+<div class="warn">Every function below has <code>data=df</code>. A default like that is fixed <b>when the def cell runs</b>. That's why switching files needs <b>Run all</b>: it reads the new CSV first, then re-runs every def with the new <code>df</code>.</div>
+<h2>Cell: input checks</h2>
+<div class="card">Its job: find typing mistakes <b>before</b> any math. It collects plain-English sentences in a list called <code>problems</code>, then either prints "check passed" or prints every problem and stops Run all.</div>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>REQUIRED / NUMBERS / MUST_FILL</code></td><td>three lists of column names: all needed, the number columns, the ones that can't be blank</td><td>—</td></tr><tr><td><code>problems = []</code></td><td>an empty list; each failed check adds one sentence</td><td>[]</td></tr><tr><td><code>missing = [col for col in REQUIRED if col not in df.columns]</code></td><td>which needed columns aren't in the CSV (a list comprehension: a for-loop written in one line)</td><td>[] (none missing)</td></tr><tr><td><code>as_number = pd.to_numeric(df[col], errors=&quot;coerce&quot;)</code></td><td>turns the column into numbers; anything that isn't a number (like "26.5mm") becomes blank (NaN)</td><td>—</td></tr><tr><td><code>df.index[df[col].notna() &amp; as_number.isna()]</code></td><td>rows that had something typed but it isn't a number</td><td>none</td></tr><tr><td><code>for i, r in df.iterrows():</code></td><td>goes through the rows one at a time: <code>i</code> = row number, <code>r</code> = that row</td><td>9 passes</td></tr><tr><td><code>if r[&quot;sign&quot;] not in [1, -1, &quot;1&quot;, &quot;-1&quot;]</code></td><td>sign must be one of these</td><td>all OK</td></tr><tr><td><code>if r[&quot;ref&quot;] not in [&quot;yes&quot;, &quot;no&quot;]</code></td><td>exactly yes or no; "yes " with a space fails</td><td>all OK</td></tr><tr><td><code>for feat in df[&quot;feature&quot;].unique():</code></td><td>per feature: limits/units/result the same on every row (<code>nunique()</code> counts different values), lsl &lt; usl, percent ↔ has a ref row</td><td>both OK</td></tr><tr><td><code>df.groupby([df[&quot;part&quot;], df[&quot;dim_no&quot;].astype(str)])</code></td><td>puts rows with the same part and dim # together; if a group has more than 1 row, their numbers must match</td><td>Cell #1 has 4 rows, all 26.5 ± 0.2 → OK</td></tr><tr><td><code>if problems: … raise ValueError(...)</code></td><td>if anything was found: print each problem, then <code>raise</code> an error, which stops Run all here</td><td>problems is empty → prints "CSV check passed: 9 rows, 2 features…"</td></tr></table>
+</div><div class="pane"><details class="tbl"><summary>battery_example.csv (the table every tab traces)</summary>
+<table class="csv"><tr><th>idx</th><th>feature</th><th>part</th><th>dim_no</th><th>nominal</th><th>plus_tol</th><th>minus_tol</th><th>dist</th><th>sign</th><th>ref</th><th>lsl</th><th>usl</th><th>units</th><th>result</th><th>new_nominal</th></tr>
+<tr><td>0</td><td>cell_pad</td><td>Housing</td><td>2</td><td>118.0</td><td>0.3</td><td>0.3</td><td>normal</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>1–4</td><td>cell_pad</td><td>Cell (×4)</td><td>1</td><td>26.5</td><td>0.2</td><td>0.2</td><td>normal</td><td>1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr class="ref"><td>5</td><td>cell_pad</td><td>Pad</td><td>1</td><td>16.0</td><td>0.5</td><td>0.5</td><td>normal</td><td>1</td><td>yes</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td><b>16.3</b></td></tr>
+<tr><td>6</td><td>cell_pad</td><td>Housing</td><td>5</td><td>0.0</td><td>0.2</td><td>0.0</td><td>uniform</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>7</td><td>busbar_fit</td><td>Busbar</td><td>3</td><td>8.5</td><td>0.1</td><td>0.1</td><td>normal</td><td>1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr>
+<tr><td>8</td><td>busbar_fit</td><td>Terminal</td><td>2</td><td>8.0</td><td>0.05</td><td>0.05</td><td>normal</td><td>-1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr></table></details>
+<h2>Cell: def worst_case</h2><pre class="code">def worst_case(feature, data=df):
+    # 1. this feature&#x27;s rows only
+    rows = data[data[&quot;feature&quot;] == feature].copy()
+
+    # 2. each row&#x27;s high and low value
+    rows[&quot;high&quot;] = rows[&quot;nominal&quot;] + rows[&quot;plus_tol&quot;]
+    rows[&quot;low&quot;] = rows[&quot;nominal&quot;] - rows[&quot;minus_tol&quot;]
+
+    # 3. value that makes the answer smallest (sign +1 → low, sign -1 → high)
+    rows[&quot;small&quot;] = np.where(rows[&quot;sign&quot;] &gt; 0, rows[&quot;low&quot;], rows[&quot;high&quot;])
+    #    value that makes it biggest (the reverse)
+    rows[&quot;big&quot;] = np.where(rows[&quot;sign&quot;] &gt; 0, rows[&quot;high&quot;], rows[&quot;low&quot;])
+
+    # 4. add up sign × value
+    stack_min = (rows[&quot;sign&quot;] * rows[&quot;small&quot;]).sum()
+    stack_nom = (rows[&quot;sign&quot;] * rows[&quot;nominal&quot;]).sum()
+    stack_max = (rows[&quot;sign&quot;] * rows[&quot;big&quot;]).sum()
+
+    # 5. gap feature → done
+    if rows[&quot;result&quot;].iloc[0] == &quot;gap&quot;:
+        return stack_min, stack_nom, stack_max
+
+    # 6. percent feature → divide each case by its own ref height
+    ref_rows = rows[rows[&quot;ref&quot;] == &quot;yes&quot;]
+    ref_min = (ref_rows[&quot;sign&quot;] * ref_rows[&quot;small&quot;]).sum()
+    ref_nom = (ref_rows[&quot;sign&quot;] * ref_rows[&quot;nominal&quot;]).sum()
+    ref_max = (ref_rows[&quot;sign&quot;] * ref_rows[&quot;big&quot;]).sum()
+    return stack_min / ref_min * 100,stack_nom / ref_nom * 100, stack_max / ref_max * 100</pre>
+<p>Called later as <code>worst_case("cell_pad")</code>. Traced line by line:</p>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>rows = data[data[&quot;feature&quot;] == feature].copy()</code></td><td>only this feature's rows; <code>.copy()</code> so new columns don't touch <code>df</code></td><td>rows 0–6 (7 rows)</td></tr><tr><td><code>rows[&quot;high&quot;] / rows[&quot;low&quot;]</code></td><td>each row's largest and smallest value</td><td>Housing #2 117.7–118.3, Cell 26.3–26.7, Pad 15.5–16.5, Housing #5 0.0–0.2</td></tr><tr><td><code>rows[&quot;small&quot;] = np.where(rows[&quot;sign&quot;] &gt; 0, rows[&quot;low&quot;], rows[&quot;high&quot;])</code></td><td>for the <b>smallest</b> answer: adding rows take low, subtracting rows take high. <code>np.where(question, if yes, if no)</code> asks once per row</td><td>Housing #2 118.3, Cells 26.3, Pad 15.5, Housing #5 0.2</td></tr><tr><td><code>rows[&quot;big&quot;] = np.where(rows[&quot;sign&quot;] &gt; 0, rows[&quot;high&quot;], rows[&quot;low&quot;])</code></td><td>the reverse, for the biggest answer</td><td>Housing #2 117.7, Cells 26.7, Pad 16.5, Housing #5 0.0</td></tr><tr><td><code>stack_min = (rows[&quot;sign&quot;] * rows[&quot;small&quot;]).sum()</code></td><td>sign × small, added up</td><td>−118.3 + 4×26.3 + 15.5 − 0.2 = <b>2.2</b> mm</td></tr><tr><td><code>stack_nom / stack_max</code></td><td>same with nominal / big</td><td><b>4.0</b> / <b>5.6</b> mm</td></tr><tr><td><code>if rows[&quot;result&quot;].iloc[0] == &quot;gap&quot;: return …</code></td><td><code>.iloc[0]</code> = the first row's value. A gap feature stops here and returns the three stacks</td><td>cell_pad is percent → goes on</td></tr><tr><td><code>ref_rows = rows[rows[&quot;ref&quot;] == &quot;yes&quot;]</code></td><td>only the ref rows</td><td>the Pad row</td></tr><tr><td><code>ref_min / ref_nom / ref_max</code></td><td>the ref height <b>in the same case</b> (same small/nominal/big columns)</td><td>15.5 / 16.0 / 16.5</td></tr><tr><td><code>return stack_min / ref_min * 100, …</code></td><td>each case divided by its own ref height</td><td>2.2/15.5 = <b>14.19</b>%, 4.0/16.0 = <b>25.00</b>%, 5.6/16.5 = <b>33.94</b>%</td></tr></table>
+<div class="card"><b>busbar_fit (gap):</b> small = hole 8.4, stud 8.05 → 8.4 − 8.05 = 0.35; nominal 0.50; big 0.65. It returns at the <code>if … == "gap"</code> line: <b>0.35 / 0.50 / 0.65 mm</b>, no division.</div>
+<div class="card"><b>Why the same <code>small</code> column for the stack and the ref height:</b> the min case is one real assembly. Its pad really is 15.5 thick, so you divide by 15.5, not 16.0.</div>
+<p class="small">Replaced (Dec 4): the old <code>chain()</code> helper with fixed words like "gap" and "rubber". The sign column now carries that meaning.</p>
+</div><div class="pane"><details class="tbl"><summary>battery_example.csv (the table every tab traces)</summary>
+<table class="csv"><tr><th>idx</th><th>feature</th><th>part</th><th>dim_no</th><th>nominal</th><th>plus_tol</th><th>minus_tol</th><th>dist</th><th>sign</th><th>ref</th><th>lsl</th><th>usl</th><th>units</th><th>result</th><th>new_nominal</th></tr>
+<tr><td>0</td><td>cell_pad</td><td>Housing</td><td>2</td><td>118.0</td><td>0.3</td><td>0.3</td><td>normal</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>1–4</td><td>cell_pad</td><td>Cell (×4)</td><td>1</td><td>26.5</td><td>0.2</td><td>0.2</td><td>normal</td><td>1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr class="ref"><td>5</td><td>cell_pad</td><td>Pad</td><td>1</td><td>16.0</td><td>0.5</td><td>0.5</td><td>normal</td><td>1</td><td>yes</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td><b>16.3</b></td></tr>
+<tr><td>6</td><td>cell_pad</td><td>Housing</td><td>5</td><td>0.0</td><td>0.2</td><td>0.0</td><td>uniform</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>7</td><td>busbar_fit</td><td>Busbar</td><td>3</td><td>8.5</td><td>0.1</td><td>0.1</td><td>normal</td><td>1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr>
+<tr><td>8</td><td>busbar_fit</td><td>Terminal</td><td>2</td><td>8.0</td><td>0.05</td><td>0.05</td><td>normal</td><td>-1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr></table></details>
+<h2>Cell: center and half_tol</h2><pre class="code">df[&quot;center&quot;] = ((df[&quot;nominal&quot;] + df[&quot;plus_tol&quot;]) + (df[&quot;nominal&quot;] - df[&quot;minus_tol&quot;])) / 2
+df[&quot;half_tol&quot;] = (df[&quot;plus_tol&quot;] + df[&quot;minus_tol&quot;]) / 2</pre>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>df[&quot;center&quot;] = ((nominal + plus_tol) + (nominal − minus_tol)) / 2</code></td><td>the middle of each row's band (max + min) ÷ 2</td><td>Housing #2 118.0, Cells 26.5, Pad 16.0, <b>Housing #5 0.1</b>, Busbar 8.5, Terminal 8.0</td></tr><tr><td><code>df[&quot;half_tol&quot;] = (plus_tol + minus_tol) / 2</code></td><td>half the band width</td><td>0.3, 0.2 ×4, 0.5, <b>0.1</b>, 0.1, 0.05</td></tr></table>
+<div class="card">One-sided rows move: flatness 0 +0.2/−0 becomes 0.1 ± 0.1. RSS and Monte Carlo use <code>center</code>/<code>half_tol</code> from here on; worst case used nominal/tolerances directly.</div>
+<h2>Cell: def rss</h2><pre class="code">def rss(feature, data=df):
+    # 1. this feature&#x27;s rows only
+    rows = data[data[&quot;feature&quot;] == feature]
+
+    # 2. middle answer: sign × center, added up
+    stack_nom = (rows[&quot;sign&quot;] * rows[&quot;center&quot;]).sum()
+
+    # 3. band width: √(sum of half_tol²)
+    rss_tol = np.sqrt((rows[&quot;half_tol&quot;] ** 2).sum())
+
+    # 4. min and max = middle − / + band
+    stack_min = stack_nom - rss_tol
+    stack_max = stack_nom + rss_tol
+
+    # 5. gap feature → done
+    if rows[&quot;result&quot;].iloc[0] == &quot;gap&quot;:
+        return stack_min, stack_nom, stack_max
+
+    # 6. percent feature → ONE ref height, from the centered ref rows
+    ref_rows = rows[rows[&quot;ref&quot;] == &quot;yes&quot;]
+    ref_height = (ref_rows[&quot;sign&quot;] * ref_rows[&quot;center&quot;]).sum()
+    return stack_min / ref_height * 100, stack_nom / ref_height * 100, stack_max / ref_height * 100</pre>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>rows = data[data[&quot;feature&quot;] == feature]</code></td><td>this feature's rows (no new columns, so no .copy())</td><td>7 rows</td></tr><tr><td><code>stack_nom = (rows[&quot;sign&quot;] * rows[&quot;center&quot;]).sum()</code></td><td>sign × center, added up</td><td>−118.0 + 4×26.5 + 16.0 − 0.1 = <b>3.9</b> mm</td></tr><tr><td><code>rss_tol = np.sqrt((rows[&quot;half_tol&quot;] ** 2).sum())</code></td><td>square each half-band, add, square root. Signs don't matter: squares are positive</td><td>0.09 + 4×0.04 + 0.25 + 0.01 = 0.51 → √ = <b>0.714</b></td></tr><tr><td><code>stack_min / stack_max</code></td><td>middle − / + band</td><td>3.186 / 4.614</td></tr><tr><td><code>if … == &quot;gap&quot;: return …</code></td><td>gap stops here</td><td>busbar: 0.3882 / 0.5 / 0.6118 mm</td></tr><tr><td><code>ref_height = (ref_rows[&quot;sign&quot;] * ref_rows[&quot;center&quot;]).sum()</code></td><td><b>one</b> ref height, from the centered ref rows</td><td>16.0</td></tr><tr><td><code>return … / ref_height * 100</code></td><td>all three divided by the same height</td><td><b>19.91 / 24.38 / 28.84</b> %</td></tr></table>
+<div class="card"><b>Why one ref height here but three in worst case:</b> worst-case min is a real assembly (pad 15.5). RSS min is "middle − band", which isn't one real assembly, so it uses the middle pad, 16.0.</div>
+</div><div class="pane"><details class="tbl"><summary>battery_example.csv (the table every tab traces)</summary>
+<table class="csv"><tr><th>idx</th><th>feature</th><th>part</th><th>dim_no</th><th>nominal</th><th>plus_tol</th><th>minus_tol</th><th>dist</th><th>sign</th><th>ref</th><th>lsl</th><th>usl</th><th>units</th><th>result</th><th>new_nominal</th></tr>
+<tr><td>0</td><td>cell_pad</td><td>Housing</td><td>2</td><td>118.0</td><td>0.3</td><td>0.3</td><td>normal</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>1–4</td><td>cell_pad</td><td>Cell (×4)</td><td>1</td><td>26.5</td><td>0.2</td><td>0.2</td><td>normal</td><td>1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr class="ref"><td>5</td><td>cell_pad</td><td>Pad</td><td>1</td><td>16.0</td><td>0.5</td><td>0.5</td><td>normal</td><td>1</td><td>yes</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td><b>16.3</b></td></tr>
+<tr><td>6</td><td>cell_pad</td><td>Housing</td><td>5</td><td>0.0</td><td>0.2</td><td>0.0</td><td>uniform</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>7</td><td>busbar_fit</td><td>Busbar</td><td>3</td><td>8.5</td><td>0.1</td><td>0.1</td><td>normal</td><td>1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr>
+<tr><td>8</td><td>busbar_fit</td><td>Terminal</td><td>2</td><td>8.0</td><td>0.05</td><td>0.05</td><td>normal</td><td>-1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr></table></details>
+<h2>Cell: def settings</h2><pre class="code">def settings(feature, data=df):
+    rows = data[data[&quot;feature&quot;] == feature]
+    lsl = rows[&quot;lsl&quot;].iloc[0]
+    usl = rows[&quot;usl&quot;].iloc[0]
+    if rows[&quot;result&quot;].iloc[0] == &quot;percent&quot;:
+        return lsl, usl, &quot;%&quot;, 2
+    return lsl, usl, rows[&quot;units&quot;].iloc[0], 4</pre>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>lsl = rows[&quot;lsl&quot;].iloc[0]; usl = …</code></td><td>the feature's limits from its first row (the check made sure every row agrees)</td><td>cell_pad 20, 40; busbar 0.2, 0.8</td></tr><tr><td><code>if result == &quot;percent&quot;: return lsl, usl, &quot;%&quot;, 2</code></td><td>percent → unit "%", 2 decimals</td><td>cell_pad → (20, 40, '%', 2)</td></tr><tr><td><code>return lsl, usl, rows[&quot;units&quot;].iloc[0], 4</code></td><td>gap → the CSV's unit, 4 decimals (so 0.0046 in doesn't show as 0.0)</td><td>busbar → (0.2, 0.8, 'mm', 4)</td></tr></table>
+<h2>Cell: comparison table</h2><pre class="code">comp_rows = []
+for f in df[&quot;feature&quot;].unique():
+    lsl, usl, unit, d = settings(f)
+    wc_min, _, wc_max = worst_case(f)
+    rss_min, nom, rss_max = rss(f)
+    comp_rows.append({&quot;feature&quot;: f, &quot;unit&quot;: unit, &quot;lsl&quot;: lsl, &quot;usl&quot;: usl,
+                      &quot;wc_min&quot;: round(wc_min, d), &quot;wc_max&quot;: round(wc_max, d),
+                      &quot;rss_min&quot;: round(rss_min, d), &quot;nom&quot;: round(nom, d), &quot;rss_max&quot;: round(rss_max, d),
+                      &quot;wc_pass&quot;: wc_min &gt;= lsl and wc_max &lt;= usl,
+                      &quot;rss_pass&quot;: rss_min &gt;= lsl and rss_max &lt;= usl})
+
+comparison = pd.DataFrame(comp_rows)
+comparison</pre>
+<p><b>Call chain for one pass</b> (f = "cell_pad"):</p>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>lsl, usl, unit, d = settings(f)</code></td><td>calls settings → 4 values, unpacked in order</td><td>20, 40, '%', 2</td></tr><tr><td><code>wc_min, _, wc_max = worst_case(f)</code></td><td>calls worst_case; <code>_</code> throws away the middle value</td><td>14.19, 33.94</td></tr><tr><td><code>rss_min, nom, rss_max = rss(f)</code></td><td>calls rss</td><td>19.91, 24.38, 28.84</td></tr><tr><td><code>comp_rows.append({…})</code></td><td>one dict = one table row; values rounded to <code>d</code> decimals for display</td><td>{'feature': 'cell_pad', 'unit': '%', …}</td></tr><tr><td><code>&quot;wc_pass&quot;: wc_min &gt;= lsl and wc_max &lt;= usl</code></td><td>True only if both ends are inside the limits, using the <b>unrounded</b> numbers</td><td>14.19 ≥ 20? No → <b>False</b></td></tr><tr><td><code>&quot;rss_pass&quot;: …</code></td><td>same for RSS</td><td>19.91 ≥ 20? No → <b>False</b> (just barely)</td></tr><tr><td><code>comparison = pd.DataFrame(comp_rows)</code></td><td>after the loop: the list of dicts becomes a table</td><td>2 rows: cell_pad False/False, busbar True/True</td></tr></table>
+</div><div class="pane"><details class="tbl"><summary>battery_example.csv (the table every tab traces)</summary>
+<table class="csv"><tr><th>idx</th><th>feature</th><th>part</th><th>dim_no</th><th>nominal</th><th>plus_tol</th><th>minus_tol</th><th>dist</th><th>sign</th><th>ref</th><th>lsl</th><th>usl</th><th>units</th><th>result</th><th>new_nominal</th></tr>
+<tr><td>0</td><td>cell_pad</td><td>Housing</td><td>2</td><td>118.0</td><td>0.3</td><td>0.3</td><td>normal</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>1–4</td><td>cell_pad</td><td>Cell (×4)</td><td>1</td><td>26.5</td><td>0.2</td><td>0.2</td><td>normal</td><td>1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr class="ref"><td>5</td><td>cell_pad</td><td>Pad</td><td>1</td><td>16.0</td><td>0.5</td><td>0.5</td><td>normal</td><td>1</td><td>yes</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td><b>16.3</b></td></tr>
+<tr><td>6</td><td>cell_pad</td><td>Housing</td><td>5</td><td>0.0</td><td>0.2</td><td>0.0</td><td>uniform</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>7</td><td>busbar_fit</td><td>Busbar</td><td>3</td><td>8.5</td><td>0.1</td><td>0.1</td><td>normal</td><td>1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr>
+<tr><td>8</td><td>busbar_fit</td><td>Terminal</td><td>2</td><td>8.0</td><td>0.05</td><td>0.05</td><td>normal</td><td>-1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr></table></details>
+<h2>Cell: def monte_carlo</h2><pre class="code">def monte_carlo(feature, n=100_000, run=&quot;normal&quot;, data=df):
+    rng = np.random.default_rng(42)
+    rows = data[data[&quot;feature&quot;] == feature]
+    stack = np.zeros(n)
+    ref_height = np.zeros(n)
+
+    for _, r in rows.iterrows():
+        center = r[&quot;center&quot;]
+        half_tol = r[&quot;half_tol&quot;]
+        sigma = half_tol / 3
+        low = center - half_tol
+        high = center + half_tol
+        if run == &quot;uniform&quot; or r[&quot;dist&quot;] == &quot;uniform&quot;:
+            draw = rng.uniform(low, high, n)
+        else:
+            draw = rng.normal(center, sigma, n)
+
+        stack += r[&quot;sign&quot;] * draw
+
+        if r[&quot;ref&quot;] == &quot;yes&quot;:
+            ref_height += r[&quot;sign&quot;] * draw
+
+    if rows[&quot;result&quot;].iloc[0] == &quot;gap&quot;:
+        return stack
+    return stack / ref_height * 100</pre>
+<p>Called as <code>monte_carlo("cell_pad")</code> with defaults n = 100,000 and run = "normal". The loop runs once per row. Here are the first 3 of the 100,000 simulated modules:</p>
+<table class="st"><tr><th>loop pass (row)</th><th>sign</th><th>draw</th><th>3 draws</th><th>stack after</th><th>ref_height after</th></tr>
+<tr><td>Housing #2</td><td>−1</td><td>normal, σ = 0.3/3 = 0.1</td><td>118.030, 117.896, 118.075</td><td>−118.030, −117.896, −118.075</td><td>0, 0, 0</td></tr>
+<tr><td>Cell #1 (1st)</td><td>+1</td><td>normal, σ 0.067</td><td>26.395, 26.659, 26.620</td><td>−91.635, −91.237, −91.455</td><td>0, 0, 0</td></tr>
+<tr><td>Cells 2–4</td><td>+1</td><td>normal, σ 0.067</td><td>…</td><td>−11.724, −11.732, −12.108</td><td>0, 0, 0</td></tr>
+<tr class="ref"><td>Pad #1 (ref = yes)</td><td>+1</td><td>normal, σ 0.167</td><td>15.902, 15.792, 15.982</td><td>4.178, 4.060, 3.874</td><td><b>15.902, 15.792, 15.982</b></td></tr>
+<tr><td>Housing #5</td><td>−1</td><td><b>uniform</b> 0–0.2 (dist = uniform)</td><td>0.005, 0.128, 0.182</td><td><b>4.173, 3.932, 3.692</b></td><td>15.902, 15.792, 15.982</td></tr></table>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>rng = np.random.default_rng(42)</code></td><td>the random-number generator, seeded with 42, so every run gives exactly the same numbers</td><td>—</td></tr><tr><td><code>stack = np.zeros(n); ref_height = np.zeros(n)</code></td><td>two lists of 100,000 zeros, one number per simulated module</td><td>[0, 0, 0, …]</td></tr><tr><td><code>for _, r in rows.iterrows():</code></td><td>one pass per row; <code>_</code> ignores the row number</td><td>7 passes</td></tr><tr><td><code>if run == &quot;uniform&quot; or r[&quot;dist&quot;] == &quot;uniform&quot;</code></td><td>uniform if the whole run is uniform <b>or</b> this row is marked uniform (flatness)</td><td>normal run: only Housing #5 is uniform</td></tr><tr><td><code>draw = rng.normal(center, sigma, n)</code></td><td>100,000 values of this dimension, bell-shaped, ±tol = ±3σ</td><td>see table</td></tr><tr><td><code>stack += r[&quot;sign&quot;] * draw</code></td><td>adds (or subtracts) all 100,000 at once</td><td>see table</td></tr><tr><td><code>if r[&quot;ref&quot;] == &quot;yes&quot;: ref_height += …</code></td><td>the pad row also builds each module's own pad height</td><td>see table</td></tr><tr><td><code>return stack / ref_height * 100</code></td><td>each module divided by its <b>own</b> pad height</td><td>4.173/15.902 = <b>26.24</b>%, 24.90%, 23.10% …</td></tr><tr><td><code>(gap features) return stack</code></td><td>busbar returns the 100,000 gaps in mm</td><td></td></tr></table>
+<h2>Cell: mc_table</h2>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>sq = monte_carlo(f); su = monte_carlo(f, run=&quot;uniform&quot;)</code></td><td>the normal run and the uniform run</td><td>—</td></tr><tr><td><code>low, high = np.percentile(sq, [0.135, 99.865])</code></td><td>line up all 100,000 and count in 0.135% from each end (the Monte Carlo version of ±3σ)</td><td>20.24, 28.37</td></tr><tr><td><code>(sq &lt; lsl).mean() * 100</code></td><td>True counts 1, False 0, so the average is the share below lsl</td><td><b>0.07</b>% below 20</td></tr><tr><td><code>uni_below_pct …</code></td><td>the same for the uniform run</td><td>2.95%</td></tr></table>
+<h2>Cells: histograms and convergence</h2>
+<p>Histograms: one box per feature (<code>plt.subplots(len(features), 1, squeeze=False)</code>, then <code>zip(axes[:, 0], features)</code> pairs each box with a feature, first with first). Each box draws the spec band (lsl–usl), the uniform and normal hills, and the worst-case (red) and RSS (black) lines. Convergence reruns with n = 10k / 100k / 1M; cell_pad below 20: 0.06 / 0.07 / 0.07%, so 100k is enough.</p>
+</div><div class="pane"><details class="tbl"><summary>battery_example.csv (the table every tab traces)</summary>
+<table class="csv"><tr><th>idx</th><th>feature</th><th>part</th><th>dim_no</th><th>nominal</th><th>plus_tol</th><th>minus_tol</th><th>dist</th><th>sign</th><th>ref</th><th>lsl</th><th>usl</th><th>units</th><th>result</th><th>new_nominal</th></tr>
+<tr><td>0</td><td>cell_pad</td><td>Housing</td><td>2</td><td>118.0</td><td>0.3</td><td>0.3</td><td>normal</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>1–4</td><td>cell_pad</td><td>Cell (×4)</td><td>1</td><td>26.5</td><td>0.2</td><td>0.2</td><td>normal</td><td>1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr class="ref"><td>5</td><td>cell_pad</td><td>Pad</td><td>1</td><td>16.0</td><td>0.5</td><td>0.5</td><td>normal</td><td>1</td><td>yes</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td><b>16.3</b></td></tr>
+<tr><td>6</td><td>cell_pad</td><td>Housing</td><td>5</td><td>0.0</td><td>0.2</td><td>0.0</td><td>uniform</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>7</td><td>busbar_fit</td><td>Busbar</td><td>3</td><td>8.5</td><td>0.1</td><td>0.1</td><td>normal</td><td>1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr>
+<tr><td>8</td><td>busbar_fit</td><td>Terminal</td><td>2</td><td>8.0</td><td>0.05</td><td>0.05</td><td>normal</td><td>-1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr></table></details>
+<h2>Cell: def capability</h2><pre class="code">def capability(feature, data=df):
+  # 1. this feature&#x27;s limits, from its first row
+  rows = data[data[&quot;feature&quot;] == feature]
+  lsl = rows[&quot;lsl&quot;].iloc[0]
+  usl = rows[&quot;usl&quot;].iloc[0]
+
+  # 2. the 100,000 results
+  sq = monte_carlo(feature, data=data)
+  mean = sq.mean()
+  sigma = sq.std()
+
+  # 3. Cpk
+  cpl = (mean - lsl) / (3 * sigma)
+  cpu = (usl - mean) / (3 * sigma)
+  cpk = min(cpl, cpu)
+  return mean, sigma, cpl, cpu, cpk</pre>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>lsl = rows[&quot;lsl&quot;].iloc[0]; usl = …</code></td><td>this feature's limits</td><td>20, 40</td></tr><tr><td><code>sq = monte_carlo(feature, data=data)</code></td><td><b>calls monte_carlo</b> and passes its own <code>data</code> along (left side = monte_carlo's blank, right side = what capability holds)</td><td>100,000 squeeze %</td></tr><tr><td><code>mean = sq.mean(); sigma = sq.std()</code></td><td>the middle and the spread of the hill</td><td>24.366, 1.357</td></tr><tr><td><code>cpl = (mean - lsl) / (3 * sigma)</code></td><td>how many half-widths (3σ) fit between the mean and lsl</td><td>(24.366 − 20) / 4.070 = <b>1.07</b></td></tr><tr><td><code>cpu = (usl - mean) / (3 * sigma)</code></td><td>the same toward usl</td><td>(40 − 24.366) / 4.070 = <b>3.84</b></td></tr><tr><td><code>cpk = min(cpl, cpu)</code></td><td>the nearer limit decides</td><td><b>1.07</b></td></tr><tr><td><code>return mean, sigma, cpl, cpu, cpk</code></td><td>5 values, always in this order; <code>capability(f)[4]</code> picks the 5th (Cpk)</td><td></td></tr></table>
+<h2>Cell: cpk_table</h2>
+<p>Same loop shape as the comparison table: <code>settings(f)</code> → <code>capability(f)</code> → one dict per feature → <code>pd.DataFrame</code>. <code>"capable": "yes" if cpk >= 1.33 else "no"</code> is a one-line if/else. cell_pad 1.07 → no; busbar_fit 2.67 → yes.</p>
+</div><div class="pane"><details class="tbl"><summary>battery_example.csv (the table every tab traces)</summary>
+<table class="csv"><tr><th>idx</th><th>feature</th><th>part</th><th>dim_no</th><th>nominal</th><th>plus_tol</th><th>minus_tol</th><th>dist</th><th>sign</th><th>ref</th><th>lsl</th><th>usl</th><th>units</th><th>result</th><th>new_nominal</th></tr>
+<tr><td>0</td><td>cell_pad</td><td>Housing</td><td>2</td><td>118.0</td><td>0.3</td><td>0.3</td><td>normal</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>1–4</td><td>cell_pad</td><td>Cell (×4)</td><td>1</td><td>26.5</td><td>0.2</td><td>0.2</td><td>normal</td><td>1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr class="ref"><td>5</td><td>cell_pad</td><td>Pad</td><td>1</td><td>16.0</td><td>0.5</td><td>0.5</td><td>normal</td><td>1</td><td>yes</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td><b>16.3</b></td></tr>
+<tr><td>6</td><td>cell_pad</td><td>Housing</td><td>5</td><td>0.0</td><td>0.2</td><td>0.0</td><td>uniform</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>7</td><td>busbar_fit</td><td>Busbar</td><td>3</td><td>8.5</td><td>0.1</td><td>0.1</td><td>normal</td><td>1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr>
+<tr><td>8</td><td>busbar_fit</td><td>Terminal</td><td>2</td><td>8.0</td><td>0.05</td><td>0.05</td><td>normal</td><td>-1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr></table></details>
+<h2>Cell: sigma + contrib_table</h2><pre class="code">df[&quot;sigma&quot;] = np.where(df[&quot;dist&quot;] == &quot;uniform&quot;, df[&quot;half_tol&quot;] / np.sqrt(3), df[&quot;half_tol&quot;] / 3)
+
+contrib_rows = []
+for feat in features:
+    rows = df[df[&quot;feature&quot;] == feat]
+    var = rows[&quot;sigma&quot;] ** 2
+    pct = var / var.sum() * 100
+    for part, dim, p in zip(rows[&quot;part&quot;], rows[&quot;dim_no&quot;], pct):
+        contrib_rows.append({&quot;feature&quot;: feat, &quot;part&quot;: part, &quot;dim_no&quot;: dim, &quot;contrib_pct&quot;: p})
+
+contrib_table = pd.DataFrame(contrib_rows).round(1)
+contrib_table</pre>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>df[&quot;sigma&quot;] = np.where(dist == &quot;uniform&quot;, half_tol / √3, half_tol / 3)</code></td><td>each row's σ: normal rows tol/3, uniform rows tol/√3</td><td>Housing #2 0.1, Cells 0.0667, Pad 0.1667, Housing #5 0.0577</td></tr><tr><td><code>var = rows[&quot;sigma&quot;] ** 2</code></td><td>σ² per row (spread adds up as σ²)</td><td>0.01, 0.00444 ×4, 0.02778, 0.00333 → total 0.0589</td></tr><tr><td><code>pct = var / var.sum() * 100</code></td><td>each row's share</td><td>17.0, 7.5 ×4, <b>47.2</b>, 5.7</td></tr><tr><td><code>for part, dim, p in zip(rows[&quot;part&quot;], rows[&quot;dim_no&quot;], pct)</code></td><td>pairs three lists first-with-first; each pass names one row's part, dim and %</td><td>7 passes → 7 dicts</td></tr></table>
+<h2>Cell: contribution chart</h2>
+<p>One box per feature, as tall as its number of rows (<code>height_ratios=counts</code>). Bars are placed by position (<code>pos = range(len(t))</code>) and labelled with <code>set_yticks(pos, labels)</code>, so the 4 rows called "Cell #1" don't stack on top of each other. Meaning: the pad (47%) is the biggest spread lever on cell_pad.</p>
+</div><div class="pane"><details class="tbl"><summary>battery_example.csv (the table every tab traces)</summary>
+<table class="csv"><tr><th>idx</th><th>feature</th><th>part</th><th>dim_no</th><th>nominal</th><th>plus_tol</th><th>minus_tol</th><th>dist</th><th>sign</th><th>ref</th><th>lsl</th><th>usl</th><th>units</th><th>result</th><th>new_nominal</th></tr>
+<tr><td>0</td><td>cell_pad</td><td>Housing</td><td>2</td><td>118.0</td><td>0.3</td><td>0.3</td><td>normal</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>1–4</td><td>cell_pad</td><td>Cell (×4)</td><td>1</td><td>26.5</td><td>0.2</td><td>0.2</td><td>normal</td><td>1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr class="ref"><td>5</td><td>cell_pad</td><td>Pad</td><td>1</td><td>16.0</td><td>0.5</td><td>0.5</td><td>normal</td><td>1</td><td>yes</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td><b>16.3</b></td></tr>
+<tr><td>6</td><td>cell_pad</td><td>Housing</td><td>5</td><td>0.0</td><td>0.2</td><td>0.0</td><td>uniform</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>
+<tr><td>7</td><td>busbar_fit</td><td>Busbar</td><td>3</td><td>8.5</td><td>0.1</td><td>0.1</td><td>normal</td><td>1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr>
+<tr><td>8</td><td>busbar_fit</td><td>Terminal</td><td>2</td><td>8.0</td><td>0.05</td><td>0.05</td><td>normal</td><td>-1</td><td>no</td><td>0.2</td><td>0.8</td><td>mm</td><td>gap</td><td></td></tr></table></details>
+<h2>Cell A: build df_new from the new_ columns</h2><pre class="code"># ---- What-if: apply the new_ columns from the CSV to a copy of the table ----
+# In Excel, type a new value in new_nominal / new_plus_tol / new_minus_tol on any row.
+# Leave a cell blank for &quot;no change&quot;. Then Run all.
+df_new = df.copy()
+for col in [&quot;nominal&quot;, &quot;plus_tol&quot;, &quot;minus_tol&quot;]:
+    new_col = &quot;new_&quot; + col
+    has_new = df_new[new_col].notna()
+    df_new.loc[has_new, col] = df_new.loc[has_new, new_col]
+
+# nominal or tolerances moved, so recompute each row&#x27;s middle and half-band (same formulas as cell #4)
+df_new[&quot;center&quot;] = ((df_new[&quot;nominal&quot;] + df_new[&quot;plus_tol&quot;]) + (df_new[&quot;nominal&quot;] - df_new[&quot;minus_tol&quot;])) / 2
+df_new[&quot;half_tol&quot;] = (df_new[&quot;plus_tol&quot;] + df_new[&quot;minus_tol&quot;]) / 2
+
+# which rows changed, and a short description for the chart titles
+cols = [&quot;nominal&quot;, &quot;plus_tol&quot;, &quot;minus_tol&quot;]
+changed = (df_new[cols] != df[cols]).any(axis=1)
+changes = []
+for i in df_new[changed].index:
+    dim_name = f&quot;{df.loc[i, &#x27;part&#x27;]} #{df.loc[i, &#x27;dim_no&#x27;]}&quot;
+    parts = []
+    if df_new.loc[i, &quot;nominal&quot;] != df.loc[i, &quot;nominal&quot;]:
+        parts.append(f&quot;{df.loc[i, &#x27;nominal&#x27;]} → {df_new.loc[i, &#x27;nominal&#x27;]}&quot;)
+    if (df_new.loc[i, &quot;plus_tol&quot;] != df.loc[i, &quot;plus_tol&quot;]) or (df_new.loc[i, &quot;minus_tol&quot;] != df.loc[i, &quot;minus_tol&quot;]):
+        parts.append(f&quot;tol +{df.loc[i, &#x27;plus_tol&#x27;]}/-{df.loc[i, &#x27;minus_tol&#x27;]} → +{df_new.loc[i, &#x27;plus_tol&#x27;]}/-{df_new.loc[i, &#x27;minus_tol&#x27;]}&quot;)
+    text = dim_name + &quot; &quot; + &quot;, &quot;.join(parts)
+    if text not in changes:
+        changes.append(text)
+if len(changes) &lt;= 2:
+    change_text = &quot;; &quot;.join(changes)
+else:
+    change_text = f&quot;{len(changes)} dims changed, see the printout&quot;
+
+if changed.any():
+    print(&quot;What-if changes:&quot;)
+    for text in changes:
+        print(&quot;  &quot;, text)
+    print(df_new.loc[changed, [&quot;feature&quot;, &quot;part&quot;, &quot;dim_no&quot;, &quot;nominal&quot;, &quot;plus_tol&quot;, &quot;minus_tol&quot;, &quot;center&quot;]])
+else:
+    print(&quot;No what-if values in this CSV (all new_ columns are blank).&quot;)</pre>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>df_new = df.copy()</code></td><td>a pretend copy; the real df stays as it is</td><td>9 rows</td></tr><tr><td><code>for col in [&quot;nominal&quot;, &quot;plus_tol&quot;, &quot;minus_tol&quot;]:</code></td><td>3 passes; <code>new_col = "new_" + col</code> builds the name, e.g. "new_nominal"</td><td>—</td></tr><tr><td><code>has_new = df_new[new_col].notna()</code></td><td>True where something is typed (notna = not blank)</td><td>nominal: only row 5 True</td></tr><tr><td><code>df_new.loc[has_new, col] = df_new.loc[has_new, new_col]</code></td><td>on those rows, copy the new value over</td><td>row 5 nominal 16.0 → <b>16.3</b></td></tr><tr><td><code>df_new[&quot;center&quot;] = … ; df_new[&quot;half_tol&quot;] = …</code></td><td>recompute, because Monte Carlo reads center/half_tol, not nominal</td><td>row 5 center <b>16.3</b></td></tr><tr><td><code>changed = (df_new[cols] != df[cols]).any(axis=1)</code></td><td>per row: did any of the 3 numbers change? (<code>any(axis=1)</code> = any across the row)</td><td>only row 5 True</td></tr><tr><td><code>changes / change_text</code></td><td>a short description per changed dim; more than 2 → "N dims changed"</td><td>"Pad #1 16.0 → 16.3"</td></tr></table>
+<h2>Cell B: what-if table</h2>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>versions = [(&quot;before&quot;, df), (&quot;after&quot;, df_new)]</code></td><td>a list of pairs: a name and a table</td><td>2 pairs</td></tr><tr><td><code>for feat in features: … for name, data in versions:</code></td><td>nested loop: each feature, before then after</td><td>2 features × 2 = 4 rows</td></tr><tr><td><code>capability(feat, data=data)</code></td><td>same functions as before, fed the pretend table on the 'after' pass</td><td>cell_pad before 1.07, after <b>1.45</b>; busbar 2.67 both</td></tr></table>
+<h2>Cells C and D: before/after chart</h2>
+<p>C defines <code>plot_before_after(feature, data_after, change_text)</code>: two hills (orange before, blue after) on the spec band, with % below/above per hill and Cpk in the legend. D draws it for every feature the what-if touched: <code>df_new.loc[changed, "feature"].unique()</code> → ['cell_pad'].</p>
+<div class="card">Features you didn't change show the same numbers before and after (busbar 2.67 → 2.67). That's the proof the copy only changed the rows you meant.</div>
+</div><div class="pane">
+<h2>Every Python idea in the notebook, in one place</h2>
+<table class="st"><tr><th>code</th><th>means</th><th>example from your notebook</th></tr>
+<tr><td><code>df["col"]</code></td><td>one column</td><td><code>df["nominal"]</code></td></tr>
+<tr><td><code>df[df["feature"] == f]</code></td><td>only the rows where the question is True</td><td>this feature's rows</td></tr>
+<tr><td><code>.copy()</code></td><td>a separate copy, so changes don't touch the original</td><td><code>df_new = df.copy()</code></td></tr>
+<tr><td><code>.iloc[0]</code></td><td>the value in the first row</td><td><code>rows["lsl"].iloc[0]</code></td></tr>
+<tr><td><code>.loc[mask, "col"] = value</code></td><td>set a column only on the True rows</td><td>what-if nominal</td></tr>
+<tr><td><code>np.where(q, a, b)</code></td><td>per row: a if the question is True, else b</td><td><code>small</code>, <code>sigma</code></td></tr>
+<tr><td><code>.sum()</code>, <code>.mean()</code>, <code>.std()</code></td><td>add up / average / spread</td><td>stack, Cpk</td></tr>
+<tr><td><code>(sq &lt; lsl).mean()</code></td><td>share of True (True = 1, False = 0)</td><td>% below</td></tr>
+<tr><td><code>np.percentile(sq, [0.135, 99.865])</code></td><td>the values 0.135% in from each end</td><td>low, high</td></tr>
+<tr><td><code>def f(feature, data=df):</code></td><td>a function with a default; the default is fixed when the def runs</td><td>all 5 functions</td></tr>
+<tr><td><code>return a, b, c</code> / <code>a, b, c = f()</code></td><td>give back several values / unpack them in order</td><td><code>lsl, usl, unit, d = settings(f)</code></td></tr>
+<tr><td><code>_</code></td><td>a name for a value you don't need</td><td><code>wc_min, _, wc_max</code></td></tr>
+<tr><td><code>for a, b in zip(x, y):</code></td><td>pair two lists first-with-first</td><td>contribution loop</td></tr>
+<tr><td><code>for i, r in df.iterrows():</code></td><td>one row at a time</td><td>Monte Carlo, the check</td></tr>
+<tr><td><code>{"k": v}</code> + <code>.append()</code> + <code>pd.DataFrame(list)</code></td><td>one dict per row → a table</td><td>all 3 tables</td></tr>
+<tr><td><code>f"{x:.2f}"</code></td><td>text with a number inside, 2 decimals</td><td>titles, check messages</td></tr>
+<tr><td><code>round(x, d)</code></td><td>round to d decimals; done only for display</td><td>tables</td></tr>
+<tr><td><code>"text".split("/")[-1]</code></td><td>cut at every "/" and take the last piece</td><td>file name from FILE</td></tr>
+<tr><td><code>.notna()</code>, <code>.isna()</code></td><td>is something typed / is it blank</td><td>new_ columns</td></tr>
+<tr><td><code>.groupby([...])</code></td><td>put rows with the same values together</td><td>same part + dim check</td></tr>
+<tr><td><code>raise ValueError("…")</code></td><td>stop with an error message</td><td>the check</td></tr>
+<tr><td><code>#</code> at a line's start</td><td>a comment; Python skips it</td><td>section notes in code</td></tr></table>
+</div>
+<script>function show(i){document.querySelectorAll('.pane').forEach((p,k)=>p.classList.toggle('on',k===i));document.querySelectorAll('.tabs button').forEach((b,k)=>b.classList.toggle('on',k===i));window.scrollTo(0,0);}</script>
+</body></html>
