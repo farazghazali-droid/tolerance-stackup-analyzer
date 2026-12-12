@@ -101,7 +101,7 @@ One row per dimension. Open the template in Excel, fill it, **Save As → CSV**.
 # ---------------------------------------------------------------- main page
 
 st.title("📐 Tolerance Stack-up Analyzer")
-st.write("Worst case, RSS, Monte Carlo (100,000 assemblies), Cpk, what drives the spread, "
+st.write("Worst case, RSS, Monte Carlo (100,000 assemblies), Cp and Cpk, what drives the spread, "
          "and what-if, from one CSV.")
 
 if raw_csv is None:
@@ -141,16 +141,21 @@ st.subheader("Results")
 cards = st.columns(min(len(features), 3))
 for i, feat in enumerate(features):
     r = results[feat]
-    level, line = stackup.verdict(r)
+    level, line, fix = stackup.verdict(r)
     icon = {"good": "✅", "warn": "⚠️", "bad": "❌"}[level]
     with cards[i % len(cards)].container(border=True):
         st.markdown(f"#### {icon} {feat}")
         st.caption(f"Limits {r['lsl']:g} – {r['usl']:g} {r['unit']} · {r['rows']} dimensions")
         m1, m2 = st.columns(2)
-        m1.metric("Cpk", f"{r['cpk']:.2f}", help="1.33 or more = capable")
-        m2.metric("Out of limits", f"{r['below_pct'] + r['above_pct']:.2f}%",
+        m1.metric("Cpk", f"{r['cpk']:.2f}", help="Fits where it sits? Distance from the mean to the "
+                  "nearest limit ÷ 3σ. 1.33 or more = capable")
+        m2.metric("Cp", f"{r['cp']:.2f}", help="Fits at all? (USL − LSL) ÷ 6σ, ignores where the middle "
+                  "sits. Cp much bigger than Cpk = a centering problem")
+        m1.metric("Out of limits", f"{r['below_pct'] + r['above_pct']:.2f}%",
                   help="Share of 100,000 simulated assemblies outside the limits")
         {"good": st.success, "warn": st.warning, "bad": st.error}[level](line)
+        if fix:
+            st.caption(fix)
 
 with st.expander("📋 Your table (the CSV rows)"):
     st.dataframe(raw, width="stretch", hide_index=True)
@@ -225,6 +230,7 @@ with tab_whatif:
             b, a = results[feat], results_new[feat]
             rows.append({"feature": feat, "unit": b["unit"],
                          "Cpk before": round(b["cpk"], 2), "Cpk after": round(a["cpk"], 2),
+                         "Cp before": round(b["cp"], 2), "Cp after": round(a["cp"], 2),
                          "% out before": round(b["below_pct"] + b["above_pct"], 2),
                          "% out after": round(a["below_pct"] + a["above_pct"], 2),
                          "mean before": round(b["mean"], b["d"]), "mean after": round(a["mean"], a["d"])})
@@ -262,6 +268,9 @@ It almost never happens in production, so failing worst case alone isn't a reaso
 (±tol = ±3σ, normal; `uniform` rows equally likely anywhere in the band) and counts how many land outside the limits.
 
 **Cpk** = distance from the mean to the nearest limit ÷ 3σ. Under 1 means out-of-limit parts are expected.
+
+**Cp** = (USL − LSL) ÷ 6σ: would the spread fit if it were perfectly centered? Read the two together:
+Cp high but Cpk low → only the centering is off, move a nominal. Cp low too → the spread is too wide, tighten tolerances.
 
 **What drives the spread** = each dimension's σ² as a share of the total. Tighten the top one first.
 

@@ -7,7 +7,7 @@ A Python tool (a web app and a notebook) that takes any linear tolerance stack f
 - **Worst case**: what happens if every part sits at its limit at once?
 - **RSS**: how wide is the realistic spread?
 - **Monte Carlo** (100,000 simulated assemblies): what share of assemblies falls outside the limits?
-- **Cpk**: is the design capable (Cpk ≥ 1.33)?
+- **Cp and Cpk**: is the design capable (Cpk ≥ 1.33)? And if not, is it a centering problem (Cp high) or a spread problem (Cp low)?
 - **Contribution**: which dimension drives the spread, and is worth tightening first?
 - **What-if**: try a new nominal or a tighter tolerance from the CSV and see before vs after, with no code to edit.
 
@@ -38,7 +38,7 @@ The app opens in your browser at `localhost:8501`. It only runs on your machine.
 | file | what it is |
 |---|---|
 | `app.py` | the web app screen (Streamlit) |
-| `stackup.py` | the math: input check, worst case, RSS, Monte Carlo, Cpk, contribution, what-if |
+| `stackup.py` | the math: input check, worst case, RSS, Monte Carlo, Cp and Cpk, contribution, what-if |
 | `charts.py` | the app's charts |
 | `run_app.bat`, `requirements.txt` | start the app on Windows; the Python packages it needs |
 | `tolerance_stackup_analyzer.ipynb` | the notebook, saved with its results for the valve example |
@@ -75,13 +75,13 @@ The rule for every stack: **result = Σ (sign × dimension)**. For a **percent**
 
 ## Example results (valve)
 
-| feature | limits | worst case | RSS | Monte Carlo: % outside | Cpk |
-|---|---|---|---|---|---|
-| valve_bead | 15–35 % | 17.70 – 31.22 % | 20.65 – 28.65 % | 0.00 % | **2.55** |
-| valve_shoulder | 15–35 % | 5.94 – 54.26 % | 22.75 – 43.33 % | 25.86 % above | **0.22** |
-| valve_stem_fit | 0.002–0.010 in | 0.0040 – 0.0080 in | 0.0046 – 0.0074 in | 0.00 % | **2.82** |
+| feature | limits | worst case | RSS | Monte Carlo: % outside | Cp | Cpk |
+|---|---|---|---|---|---|---|
+| valve_bead | 15–35 % | 17.70 – 31.22 % | 20.65 – 28.65 % | 0.00 % | 2.64 | **2.55** |
+| valve_shoulder | 15–35 % | 5.94 – 54.26 % | 22.75 – 43.33 % | 25.86 % above | 1.10 | **0.22** |
+| valve_stem_fit | 0.002–0.010 in | 0.0040 – 0.0080 in | 0.0046 – 0.0074 in | 0.00 % | 2.82 | **2.82** |
 
-The shoulder is over-squeezed: its middle sits too high **and** its spread is wide. The what-if in the CSV (body dimension #20 from 0.200 to 0.208 in) brings it to **Cpk 0.95**. Adding ±0.003 tolerances on its five main dimensions reaches **1.30**. Even perfectly centered, its spread caps Cpk near 1.06, so tightening is the real fix.
+The shoulder is over-squeezed: its middle sits too high **and** its spread is wide. The what-if in the CSV (body dimension #20 from 0.200 to 0.208 in) brings it to **Cpk 0.95**. Adding ±0.003 tolerances on its five main dimensions reaches **1.30**. Its Cp is only 1.10: even perfectly centered it can't reach 1.33, so tightening is the real fix.
 
 ![Monte Carlo histograms for each valve feature, with worst-case and RSS limits](docs/images/histograms_valve.png)
 

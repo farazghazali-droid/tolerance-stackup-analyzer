@@ -205,12 +205,17 @@ def monte_carlo(data, feature, n=N_DRAWS, run="normal"):
 
 
 def capability(sq, lsl, usl):
-    """Cpk from the Monte Carlo results."""
+    """Cp and Cpk from the Monte Carlo results.
+
+    Cp  = does the spread fit between the limits at all (ignores where it sits)
+    Cpk = does it fit where it actually sits (distance from the mean to the nearest limit)
+    """
     mean = sq.mean()
     sigma = sq.std()
+    cp = (usl - lsl) / (6 * sigma)
     cpl = (mean - lsl) / (3 * sigma)
     cpu = (usl - mean) / (3 * sigma)
-    return mean, sigma, cpl, cpu, min(cpl, cpu)
+    return mean, sigma, cp, cpl, cpu, min(cpl, cpu)
 
 
 def contribution(data, feature):
@@ -238,7 +243,7 @@ def analyze(data):
         rss_min, rss_nom, rss_max = rss(data, feat)
         sq = monte_carlo(data, feat)
         su = monte_carlo(data, feat, run="uniform")
-        mean, sigma, cpl, cpu, cpk = capability(sq, lsl, usl)
+        mean, sigma, cp, cpl, cpu, cpk = capability(sq, lsl, usl)
         low, high = np.percentile(sq, [0.135, 99.865])
         results[feat] = {
             "feature": feat, "lsl": lsl, "usl": usl, "unit": unit, "d": d,
@@ -249,7 +254,7 @@ def analyze(data):
             "mean": mean, "sigma": sigma, "low": low, "high": high,
             "below_pct": (sq < lsl).mean() * 100, "above_pct": (sq > usl).mean() * 100,
             "uni_below_pct": (su < lsl).mean() * 100, "uni_above_pct": (su > usl).mean() * 100,
-            "cpl": cpl, "cpu": cpu, "cpk": cpk, "capable": bool(cpk >= CPK_TARGET),
+            "cp": cp, "cpl": cpl, "cpu": cpu, "cpk": cpk, "capable": bool(cpk >= CPK_TARGET),
             "sq": sq, "su": su,
             "contrib": contribution(data, feat),
             "rows": int((data["feature"] == feat).sum()),
@@ -258,14 +263,23 @@ def analyze(data):
 
 
 def verdict(r):
-    """One plain-words line for a feature's result card."""
+    """Plain-words lines for a feature's result card: (level, result line, fix line)."""
     out = r["below_pct"] + r["above_pct"]
     if r["capable"]:
-        return "good", f"Capable: Cpk {r['cpk']:.2f} (target {CPK_TARGET})"
+        return "good", f"Capable: Cpk {r['cpk']:.2f} (target {CPK_TARGET})", ""
+    side = "too high" if r["cpu"] < r["cpl"] else "too low"
+    if r["cp"] >= CPK_TARGET:
+        fix = (f"Fix: re-center. The spread already fits (Cp {r['cp']:.2f}), the middle sits {side}. "
+               "Move a nominal.")
+    elif r["cpk"] < 0.75 * r["cp"]:
+        fix = (f"Fix: re-center AND tighten. The middle sits {side}, and even centered Cp is only "
+               f"{r['cp']:.2f}. Move a nominal, then tighten the top dimension in 'What drives the spread'.")
+    else:
+        fix = (f"Fix: tighten tolerances. Even perfectly centered, Cp is only {r['cp']:.2f}. "
+               "Start with the top dimension in 'What drives the spread'.")
     if out < 0.27:
-        return "warn", f"Marginal: Cpk {r['cpk']:.2f}, below the {CPK_TARGET} target"
-    side = "too high" if r["above_pct"] >= r["below_pct"] else "too low"
-    return "bad", f"Not capable: {out:.2f}% of assemblies out of limits ({side})"
+        return "warn", f"Marginal: Cpk {r['cpk']:.2f}, below the {CPK_TARGET} target", fix
+    return "bad", f"Not capable: {out:.2f}% of assemblies out of limits ({side})", fix
 
 
 def summary_table(results):
@@ -283,7 +297,7 @@ def summary_table(results):
             "MC % above": round(r["above_pct"], 2),
             "MC uniform % below": round(r["uni_below_pct"], 2),
             "MC uniform % above": round(r["uni_above_pct"], 2),
-            "Cpk": round(r["cpk"], 2), "capable": "yes" if r["capable"] else "no",
+            "Cp": round(r["cp"], 2), "Cpk": round(r["cpk"], 2), "capable": "yes" if r["capable"] else "no",
         })
     return pd.DataFrame(rows)
 
