@@ -1,0 +1,4 @@
+feature,part,drawing,dim_no,description,nominal,plus_tol,minus_tol,dist,sign,ref,lsl,usl,units,result,tol_source,new_nominal,new_plus_tol,new_minus_tol
+stack_height,Body,A-400,1,Body height,80.0,0.3,0.3,normal,1,no,159.0,160.6,mm,gap,on drawing,,,
+stack_height,Bonnet,A-410,1,Bonnet height,45.0,0.25,0.25,normal,1,no,159.0,160.6,mm,gap,on drawing,,,
+stack_height,Adapter,A-420,1,Adapter height,35.0,0.2,0.2,normal,1,no,159.0,160.6,mm,gap,on drawing,,,

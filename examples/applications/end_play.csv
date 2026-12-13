@@ -1,0 +1,4 @@
+feature,part,drawing,dim_no,description,nominal,plus_tol,minus_tol,dist,sign,ref,lsl,usl,units,result,tol_source,new_nominal,new_plus_tol,new_minus_tol
+riser_end_play,Body,A-330,6,Cavity length,60.0,0.15,0.15,normal,1,no,0.1,1.0,mm,gap,on drawing,,,
+riser_end_play,Stem,A-340,2,Stem length,40.0,0.1,0.1,normal,-1,no,0.1,1.0,mm,gap,on drawing,,,
+riser_end_play,Seat,A-350,1,Seat thickness,19.5,0.1,0.1,normal,-1,no,0.1,1.0,mm,gap,on drawing,,,

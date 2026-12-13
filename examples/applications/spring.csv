@@ -1,0 +1,6 @@
+feature,part,drawing,dim_no,description,nominal,plus_tol,minus_tol,dist,sign,ref,lsl,usl,units,result,tol_source,new_nominal,new_plus_tol,new_minus_tol
+spring_installed_length,Body,A-440,4,Spring cavity length,30.0,0.15,0.15,normal,1,no,17.5,18.5,mm,gap,on drawing,,,
+spring_installed_length,Plunger,A-450,1,Plunger length,12.0,0.1,0.1,normal,-1,no,17.5,18.5,mm,gap,on drawing,,,
+spring_compression,Spring,supplier,1,Free length,22.0,0.4,0.4,normal,1,yes,10.0,30.0,mm,percent,supplier spec,,,
+spring_compression,Body,A-440,4,Spring cavity length,30.0,0.15,0.15,normal,-1,no,10.0,30.0,mm,percent,on drawing,,,
+spring_compression,Plunger,A-450,1,Plunger length,12.0,0.1,0.1,normal,1,no,10.0,30.0,mm,percent,on drawing,,,

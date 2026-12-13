@@ -1,0 +1,4 @@
+feature,part,drawing,dim_no,description,nominal,plus_tol,minus_tol,dist,sign,ref,lsl,usl,units,result,tol_source,new_nominal,new_plus_tol,new_minus_tol
+piston_oring,O-ring,supplier,1,Cross-section,2.62,0.08,0.08,normal,1,yes,15,30,mm,percent,supplier spec,,,
+piston_oring,Cylinder,A-460,1,Bore radius (half of 25.00 +/-0.05 dia),12.5,0.025,0.025,normal,-1,no,15,30,mm,percent,on drawing,,,
+piston_oring,Piston,A-470,2,Groove root radius (half of 20.80 +/-0.05 dia),10.4,0.025,0.025,normal,1,no,15,30,mm,percent,on drawing,,,

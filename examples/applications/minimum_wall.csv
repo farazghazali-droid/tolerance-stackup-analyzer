@@ -1,0 +1,4 @@
+feature,part,drawing,dim_no,description,nominal,plus_tol,minus_tol,dist,sign,ref,lsl,usl,units,result,tol_source,new_nominal,new_plus_tol,new_minus_tol
+boss_wall,Housing,A-430,1,"Width, left edge to right edge",20.0,0.1,0.1,normal,1,no,2.82,5.0,mm,gap,on drawing,,,
+boss_wall,Housing,A-430,2,Hole center from left edge (position 0.2 dia = +/-0.1),14.0,0.1,0.1,normal,-1,no,2.82,5.0,mm,gap,true position,,,
+boss_wall,Housing,A-430,3,Hole radius (half of 6.0 +/-0.1 dia),3.0,0.05,0.05,normal,-1,no,2.82,5.0,mm,gap,on drawing,,,

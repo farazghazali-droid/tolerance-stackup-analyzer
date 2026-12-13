@@ -1,0 +1,3 @@
+feature,part,drawing,dim_no,description,nominal,plus_tol,minus_tol,dist,sign,ref,lsl,usl,units,result,tol_source,new_nominal,new_plus_tol,new_minus_tol
+thread_engagement,Stem,A-380,1,Shoulder to thread end,20.0,0.2,0.2,normal,1,no,11.5,14.0,mm,gap,on drawing,,,
+thread_engagement,Cap,A-390,3,Seat face to first full thread,8.0,0.15,0.15,normal,-1,no,11.5,14.0,mm,gap,on drawing,,,

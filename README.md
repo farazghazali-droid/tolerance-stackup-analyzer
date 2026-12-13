@@ -11,7 +11,7 @@ A Python tool (a web app and a notebook) that takes any linear tolerance stack f
 - **Contribution**: which dimension drives the spread, and is worth tightening first?
 - **What-if**: try a new nominal or a tighter tolerance from the CSV and see before vs after, with no code to edit.
 
-It handles two kinds of results: **% squeeze** of a soft part (seal bead, gasket, foam pad) and a **plain gap** in inches or mm (pin in hole, end play). Each feature carries its own limits and units.
+It handles two kinds of results: **% squeeze** of a soft part (seal bead, gasket, foam pad) and a **plain gap** in inches or mm (pin in hole, end play). Each feature carries its own limits and units. The same rule covers clearance and interference fits, end play, flush, engagement, overall length, minimum wall and spring length: see [What you can use it for](#what-you-can-use-it-for).
 
 I'm a mechanical / product engineer (GD&T, DFM for injection molding). I built this from a real valve-seal squeeze analysis at work. This public version runs on made-up examples only.
 
@@ -33,6 +33,56 @@ The app opens in your browser at `localhost:8501`. It only runs on your machine.
 
 ![What-if: change a value in the blue columns and see before vs after](docs/images/app_whatif.png)
 
+## What you can use it for
+
+Any **one-direction (1D) linear stack**: a result you get by adding and subtracting dimensions along one line. Each application below has a small made-up CSV in `examples/applications/` that runs as is: pick it from the **Example** list in the app, or put its path in `FILE` in the notebook.
+
+| application | what it answers | signs (+1 / −1) | result | example file |
+|---|---|---|---|---|
+| Clearance fit | does the shaft always go in, and never rattle? | hole +1, shaft −1 | gap | `clearance_fit.csv` |
+| Interference fit | is the press fit always tight, but not too tight to assemble? | shaft / barb +1, bore / tube ID −1 (positive = interference) | gap | `interference_fit.csv` |
+| End play / float | is there always some float, so parts never bind? | cavity +1, parts inside −1 | gap | `end_play.csv` |
+| Flush / step | do two faces line up within a cosmetic limit? | face A +1, face B −1, from a shared datum | gap (limits around 0) | `flush_step.csv` |
+| Engagement length | is there always enough thread or snap-fit overlap? | engaging length +1, standoff −1 | gap | `engagement_length.csv` |
+| Overall length | does the assembly fit its envelope? | every part +1 | gap | `overall_length.csv` |
+| Minimum wall / edge distance | is the wall next to a hole always thick enough to mold? | width +1, hole position −1, hole radius −1 | gap | `minimum_wall.csv` |
+| Spring installed length | how much does the spring compress, and is it within its rating? | cavity +1, plunger −1; for % of free length, free length +1 with `ref = yes` | gap or percent | `spring.csv` |
+| Seal / gasket / pad squeeze | is the O-ring always squeezed enough to seal, and not over-squeezed? | cross-section +1 (`ref = yes`), gland depth rows −1 / +1 | percent | `oring_squeeze.csv` (and the valve and battery examples) |
+
+**Tips for setting up a stack**
+
+- **Fits** can use diameters directly: the result is the diametral clearance or interference. **Walls and squeeze** across a radius need radii: half the diameter and half its tolerance.
+- **True position** goes in as its own row: nominal 0 (or the basic location) with ± half the position zone.
+- **Flatness** and other one-sided callouts: nominal 0, `+tol / −0`, `dist = uniform`.
+- A **thermal change** can go in as its own row (α × L × ΔT) with the right sign.
+
+**Results of the application examples** (Monte Carlo, 100,000 assemblies, seed 42)
+
+| example | limits | worst case | RSS | MC % outside | Cp | Cpk |
+|---|---|---|---|---|---|---|
+| shaft_in_bushing | 0.03–0.20 mm | 0.100 – 0.180 | 0.111 – 0.169 | 0.00 | 2.91 | 2.05 |
+| barb_in_tubing | 0.30–1.30 mm | 0.45 – 1.15 | 0.53 – 1.07 | 0.00 | 1.85 | 1.85 |
+| riser_end_play | 0.10–1.00 mm | 0.15 – 0.85 | 0.29 – 0.71 | 0.00 | 2.17 | 1.93 |
+| cap_flush | −0.30 – +0.30 mm | −0.30 – +0.30 | −0.19 – +0.19 | 0.00 | 1.60 | 1.60 |
+| thread_engagement | 11.5–14.0 mm | 11.65 – 12.35 | 11.75 – 12.25 | 0.00 | 4.98 | 1.99 |
+| stack_height | 159.0–160.6 mm | 159.25 – **160.75** | 159.56 – 160.44 | <0.01 | 1.82 | 1.36 |
+| boss_wall | min 2.82 mm | **2.75** – 3.25 | 2.85 – 3.15 | 0.01 | 7.23 | **1.19** |
+| spring_installed_length | 17.5–18.5 mm | 17.75 – 18.25 | 17.82 – 18.18 | 0.00 | 2.76 | 2.76 |
+| spring_compression | 10–30 % | 15.51 – 20.76 % | 16.19 – 20.18 % | 0.00 | 5.88 | 4.80 |
+| piston_oring | 15–30 % | 15.35 – 24.07 % | 16.51 – 23.19 % | 0.00 | 2.68 | 1.73 |
+
+Two of them show why worst case alone isn't enough:
+
+- **stack_height** fails worst case (160.75 > 160.6) but is capable statistically (Cpk 1.36). Three parts all at their maximum at once is rare. This is the classic case for statistical tolerancing, if the parts' processes really are centered.
+- **boss_wall** also fails worst case, and its Cpk is 1.19, below the 1.33 target. The fix is to move the hole away from the edge (re-center), not to tighten tolerances.
+
+### Not supported yet
+
+- **Dimensions at an angle** (2D / 3D loops). Every row counts as +1 or −1; a dimension acting at an angle θ would need a factor like cos θ.
+- **Nonlinear results**, such as O-ring gland fill (an area ratio), O-ring stretch on a groove, or volumes.
+- **GD&T bonus tolerance and datum shift.** True position can go in as a ± row, but the extra tolerance at MMC, which depends on each part's actual size, isn't modeled.
+- **Measured process data.** Every normal row assumes ±tolerance = ±3σ around the middle of the band (see Assumptions).
+
 ## What's in the repo
 
 | file | what it is |
@@ -44,6 +94,7 @@ The app opens in your browser at `localhost:8501`. It only runs on your machine.
 | `tolerance_stackup_analyzer.ipynb` | the notebook, saved with its results for the valve example |
 | `examples/valve_example.csv` | made-up valve: diaphragm bead and shoulder squeeze (%), stem-in-bore clearance (in) |
 | `examples/battery_example.csv` | made-up battery module: foam pad squeeze between 4 cells (%), busbar hole on a terminal stud (mm) |
+| `examples/applications/` | nine small made-up examples, one per application in [What you can use it for](#what-you-can-use-it-for) |
 | `stack_table_template.csv` | blank template with every column, to start your own stack |
 | `docs/HOW_IT_WORKS.html` | the code, cell by cell in run order, with the value Python holds after each step (download and open in a browser) |
 | `docs/example_assemblies.html` | drawings of the two example assemblies with every dimension number |

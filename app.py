@@ -18,6 +18,18 @@ EXAMPLES = {
     "Valve: diaphragm seal squeeze + stem fit": HERE / "examples" / "valve_example.csv",
     "Battery module: foam pad squeeze + busbar fit": HERE / "examples" / "battery_example.csv",
 }
+APPS = HERE / "examples" / "applications"
+EXAMPLES.update({
+    "Application: clearance fit (shaft in bushing)": APPS / "clearance_fit.csv",
+    "Application: interference fit (barb in tubing)": APPS / "interference_fit.csv",
+    "Application: end play (riser stem and seat)": APPS / "end_play.csv",
+    "Application: flush / step (cap on body)": APPS / "flush_step.csv",
+    "Application: thread engagement": APPS / "engagement_length.csv",
+    "Application: overall length (stack height)": APPS / "overall_length.csv",
+    "Application: minimum wall (hole near an edge)": APPS / "minimum_wall.csv",
+    "Application: spring installed length + compression": APPS / "spring.csv",
+    "Application: O-ring squeeze (piston seal)": APPS / "oring_squeeze.csv",
+})
 TEMPLATE = HERE / "stack_table_template.csv"
 
 st.set_page_config(page_title="Tolerance Stack-up Analyzer", page_icon="📐", layout="wide")
