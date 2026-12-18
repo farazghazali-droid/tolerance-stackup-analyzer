@@ -259,16 +259,25 @@ comparison</pre>
 contrib_rows = []
 for feat in features:
     rows = df[df[&quot;feature&quot;] == feat]
-    var = rows[&quot;sigma&quot;] ** 2
+
+    # percent result: a ref row also changes the height we divide by, so it counts for less
+    weight = np.ones(len(rows))
+    if rows[&quot;result&quot;].iloc[0] == &quot;percent&quot;:
+        ref_rows = rows[rows[&quot;ref&quot;] == &quot;yes&quot;]
+        stack_nom = (rows[&quot;sign&quot;] * rows[&quot;center&quot;]).sum()
+        ref_height = (ref_rows[&quot;sign&quot;] * ref_rows[&quot;center&quot;]).sum()
+        weight = np.where(rows[&quot;ref&quot;] == &quot;yes&quot;, 1 - stack_nom / ref_height, 1)
+
+    var = (weight * rows[&quot;sigma&quot;]) ** 2
     pct = var / var.sum() * 100
     for part, dim, p in zip(rows[&quot;part&quot;], rows[&quot;dim_no&quot;], pct):
         contrib_rows.append({&quot;feature&quot;: feat, &quot;part&quot;: part, &quot;dim_no&quot;: dim, &quot;contrib_pct&quot;: p})
 
 contrib_table = pd.DataFrame(contrib_rows).round(1)
 contrib_table</pre>
-<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>df[&quot;sigma&quot;] = np.where(dist == &quot;uniform&quot;, half_tol / √3, half_tol / 3)</code></td><td>each row's σ: normal rows tol/3, uniform rows tol/√3</td><td>Housing #2 0.1, Cells 0.0667, Pad 0.1667, Housing #5 0.0577</td></tr><tr><td><code>var = rows[&quot;sigma&quot;] ** 2</code></td><td>σ² per row (spread adds up as σ²)</td><td>0.01, 0.00444 ×4, 0.02778, 0.00333 → total 0.0589</td></tr><tr><td><code>pct = var / var.sum() * 100</code></td><td>each row's share</td><td>17.0, 7.5 ×4, <b>47.2</b>, 5.7</td></tr><tr><td><code>for part, dim, p in zip(rows[&quot;part&quot;], rows[&quot;dim_no&quot;], pct)</code></td><td>pairs three lists first-with-first; each pass names one row's part, dim and %</td><td>7 passes → 7 dicts</td></tr></table>
+<table class="st"><tr><th>line(s)</th><th>in plain words</th><th>Python now holds (cell_pad unless noted)</th></tr><tr><td><code>df[&quot;sigma&quot;] = np.where(dist == &quot;uniform&quot;, half_tol / √3, half_tol / 3)</code></td><td>each row's σ: normal rows tol/3, uniform rows tol/√3</td><td>Housing #2 0.1, Cells 0.0667, Pad 0.1667, Housing #5 0.0577</td></tr><tr><td><code>weight = np.where(ref == &quot;yes&quot;, 1 - stack_nom / ref_height, 1)</code></td><td>percent results only: the pad also changes the height we divide by, so it counts for less. Gap results: every weight is 1</td><td>1 − 3.9 / 16 = 0.756 for the Pad, 1 for the rest</td></tr><tr><td><code>var = (weight * rows[&quot;sigma&quot;]) ** 2</code></td><td>weighted σ² per row (spread adds up as σ²)</td><td>0.01, 0.00444 ×4, 0.01588, 0.00333 → total 0.0470</td></tr><tr><td><code>pct = var / var.sum() * 100</code></td><td>each row's share</td><td>21.3, 9.5 ×4, <b>33.8</b>, 7.1</td></tr><tr><td><code>for part, dim, p in zip(rows[&quot;part&quot;], rows[&quot;dim_no&quot;], pct)</code></td><td>pairs three lists first-with-first; each pass names one row's part, dim and %</td><td>7 passes → 7 dicts</td></tr></table>
 <h2>Cell: contribution chart</h2>
-<p>One box per feature, as tall as its number of rows (<code>height_ratios=counts</code>). Bars are placed by position (<code>pos = range(len(t))</code>) and labelled with <code>set_yticks(pos, labels)</code>, so the 4 rows called "Cell #1" don't stack on top of each other. Meaning: the pad (47%) is the biggest spread lever on cell_pad.</p>
+<p>One box per feature, as tall as its number of rows (<code>height_ratios=counts</code>). Bars are placed by position (<code>pos = range(len(t))</code>) and labelled with <code>set_yticks(pos, labels)</code>, so the 4 rows called "Cell #1" don't stack on top of each other. Meaning: the pad (34%) is the biggest spread lever on cell_pad.</p>
 </div><div class="pane"><details class="tbl"><summary>battery_example.csv (the table every tab traces)</summary>
 <table class="csv"><tr><th>idx</th><th>feature</th><th>part</th><th>dim_no</th><th>nominal</th><th>plus_tol</th><th>minus_tol</th><th>dist</th><th>sign</th><th>ref</th><th>lsl</th><th>usl</th><th>units</th><th>result</th><th>new_nominal</th></tr>
 <tr><td>0</td><td>cell_pad</td><td>Housing</td><td>2</td><td>118.0</td><td>0.3</td><td>0.3</td><td>normal</td><td>-1</td><td>no</td><td>20</td><td>40</td><td>mm</td><td>percent</td><td></td></tr>

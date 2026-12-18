@@ -285,6 +285,7 @@ It almost never happens in production, so failing worst case alone isn't a reaso
 Cp high but Cpk low → only the centering is off, move a nominal. Cp low too → the spread is too wide, tighten tolerances.
 
 **What drives the spread** = each dimension's σ² as a share of the total. Tighten the top one first.
+For percent results, the soft part's own dimensions count for less: they also change the height we divide by.
 
 **Percent results** (squeeze) are divided by the soft part's own height, the rows with `ref = yes`.
 **Gap results** are the plain sum, in the feature's units.

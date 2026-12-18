@@ -219,13 +219,24 @@ def capability(sq, lsl, usl):
 
 
 def contribution(data, feature):
-    """Each dimension's share of the spread (its sigma² over the total), biggest first."""
+    """Each dimension's share of the result's spread (its sigma² over the total), biggest first.
+
+    Gap results: every dimension counts in full (weight 1).
+    Percent results: a ref row is also part of the height we divide by, and that cancels
+    some of its effect, so it counts as (1 - squeeze). At 33% squeeze its weight is 0.67.
+    """
     rows = data[data["feature"] == feature]
-    var = rows["sigma"] ** 2
+    weight = np.ones(len(rows))
+    if rows["result"].iloc[0] == "percent":
+        ref_rows = rows[rows["ref"] == "yes"]
+        stack_nom = (rows["sign"] * rows["center"]).sum()
+        ref_height = (ref_rows["sign"] * ref_rows["center"]).sum()
+        weight = np.where(rows["ref"] == "yes", 1 - stack_nom / ref_height, 1)
+    var = (weight * rows["sigma"]) ** 2
     out = pd.DataFrame({"part": rows["part"], "dim_no": rows["dim_no"].astype(str),
                         "description": rows.get("description", ""),
                         "contrib_pct": (var / var.sum() * 100).round(1)})
-    return out.sort_values("contrib_pct", ascending=False).reset_index(drop=True)
+    return out.sort_values("contrib_pct", ascending=False, kind="stable").reset_index(drop=True)
 
 
 # ---------------------------------------------------------------- 3. one call for everything

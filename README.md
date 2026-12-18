@@ -132,11 +132,13 @@ The rule for every stack: **result = Σ (sign × dimension)**. For a **percent**
 | valve_shoulder | 15–35 % | 5.94 – 54.26 % | 22.75 – 43.33 % | 25.86 % above | 1.10 | **0.22** |
 | valve_stem_fit | 0.002–0.010 in | 0.0040 – 0.0080 in | 0.0046 – 0.0074 in | 0.00 % | 2.82 | **2.82** |
 
-The shoulder is over-squeezed: its middle sits too high **and** its spread is wide. The what-if in the CSV (body dimension #20 from 0.200 to 0.208 in) brings it to **Cpk 0.95**. Adding ±0.003 tolerances on its five main dimensions reaches **1.30**. Its Cp is only 1.10: even perfectly centered it can't reach 1.33, so tightening is the real fix.
+The shoulder is over-squeezed: its middle sits too high **and** its spread is wide. The what-if in the CSV (body dimension #20 from 0.200 to 0.208 in) brings it to **Cpk 0.95**. Adding ±0.003 tolerances on its five main dimensions reaches **1.30**. It needs both changes: tightening alone only reaches 0.29, because the middle is still too high, and centering alone can't reach 1.33, because Cp is only about 1.1. With #20 at 0.209 in and the same tighter tolerances, Cpk is **1.42**.
 
 ![Monte Carlo histograms for each valve feature, with worst-case and RSS limits](docs/images/histograms_valve.png)
 
 ![Share of spread by dimension](docs/images/contribution_valve.png)
+
+For percent results, the soft part's own dimensions (`ref = yes`) count for less in this chart, because they also change the height the result is divided by.
 
 ## Assumptions
 
