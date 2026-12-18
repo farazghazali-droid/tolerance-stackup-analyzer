@@ -31,6 +31,7 @@ EXAMPLES.update({
     "Application: O-ring squeeze (piston seal)": APPS / "oring_squeeze.csv",
 })
 TEMPLATE = HERE / "stack_table_template.csv"
+MATH_FILE = (HERE / "stackup.py").read_bytes()
 
 st.set_page_config(page_title="Tolerance Stack-up Analyzer", page_icon="📐", layout="wide")
 
@@ -38,7 +39,8 @@ st.set_page_config(page_title="Tolerance Stack-up Analyzer", page_icon="📐", l
 # ---------------------------------------------------------------- helpers
 
 @st.cache_data(show_spinner="Simulating 100,000 assemblies per feature…")
-def run_analysis(df):
+def run_analysis(df, math_file):
+    # math_file is only here so saved answers are thrown away when stackup.py changes
     return stackup.analyze(df)
 
 
@@ -142,7 +144,7 @@ if problems:
     st.stop()
 
 df = stackup.prepare(raw)
-results = run_analysis(df)
+results = run_analysis(df, MATH_FILE)
 summary = stackup.summary_table(results)
 features = list(results)
 
@@ -236,7 +238,7 @@ with tab_whatif:
         st.info("No changes yet. Type a new value in a **try** column to see before vs after.")
     else:
         st.markdown("**Changes:**  \n" + "  \n".join(f"• {c}" for c in changes))
-        results_new = run_analysis(df_new)
+        results_new = run_analysis(df_new, MATH_FILE)
         rows = []
         for feat in features:
             b, a = results[feat], results_new[feat]
